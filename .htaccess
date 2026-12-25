@@ -1,0 +1,6 @@
+# Jangan tampilkan daftar file, riwayat git, atau file yang bukan untuk pengunjung.
+Options -Indexes
+RedirectMatch 404 "/\.git"
+<FilesMatch "(?i)\.(sql|md|zip|log|env)$">
+    Require all denied
+</FilesMatch>

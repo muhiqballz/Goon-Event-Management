@@ -1,0 +1,5 @@
+# Folder ini hanya berisi file unggahan: jangan pernah menjalankan skrip atau menampilkan daftar isinya.
+Options -Indexes
+<FilesMatch "(?i)\.(php\d?|phtml|phar|cgi|pl|py|htaccess)$">
+    Require all denied
+</FilesMatch>

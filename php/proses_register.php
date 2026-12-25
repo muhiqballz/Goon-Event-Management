@@ -1,117 +1,59 @@
 <?php
-session_start();
 require_once 'config.php';
+wajib_post('../register.php');
+
+$input = [
+    'fullName' => ambil_teks($_POST, 'fullName'),
+    'email' => ambil_teks($_POST, 'email'),
+    'phoneNumber' => ambil_teks($_POST, 'phoneNumber'),
+    'userRole' => ambil_teks($_POST, 'userRole'),
+];
+$password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+$konfirmasi = $_POST['confirmPassword'] ?? '';
 
 $errors = [];
-$input_fullName = "";
-$input_email = "";
-$input_phoneNumber = "";
-$input_userRole = "";
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-
-    $input_fullName = trim($_POST['fullName']);
-    $input_email = trim($_POST['email']);
-    $password = $_POST['password'];
-    $confirmPassword = $_POST['confirmPassword'];
-    $input_userRole = isset($_POST['userRole']) ? $_POST['userRole'] : '';
-    $input_phoneNumber = isset($_POST['phoneNumber']) ? trim($_POST['phoneNumber']) : null;
-
-    if (empty($input_fullName)) {
-        $errors[] = "Nama lengkap wajib diisi.";
-    }
-    if (empty($input_email)) {
-        $errors[] = "Email wajib diisi.";
-    } elseif (!filter_var($input_email, FILTER_VALIDATE_EMAIL)) {
-        $errors[] = "Format email tidak valid.";
-    }
-    if (empty($password)) {
-        $errors[] = "Password wajib diisi.";
-    } elseif (strlen($password) < 6) {
-        $errors[] = "Password minimal 6 karakter.";
-    }
-    if ($password !== $confirmPassword) {
-        $errors[] = "Konfirmasi password tidak cocok.";
-    }
-    if (empty($input_userRole) || !in_array($input_userRole, ['peserta', 'panitia'])) {
-        $errors[] = "Peran pengguna tidak valid.";
-    }
-    if (!empty($input_phoneNumber) && !preg_match('/^[0-9\-\+\s\(\)]{7,20}$/', $input_phoneNumber)) {
-        $errors[] = "Format nomor telepon tidak valid.";
-    }
-
-    if (empty($errors)) {
-        $tableName = ($input_userRole == 'peserta') ? 'peserta' : 'panitia';
-        $emailCheckSql = "SELECT email FROM " . $tableName . " WHERE email = ?";
-        
-        if ($stmt_check = $mysqli->prepare($emailCheckSql)) {
-            $stmt_check->bind_param("s", $param_email_check);
-            $param_email_check = $input_email;
-            
-            if ($stmt_check->execute()) {
-                $stmt_check->store_result();
-                if ($stmt_check->num_rows == 1) {
-                    $errors[] = "Email ini sudah terdaftar sebagai " . $input_userRole . ".";
-                }
-            } else {
-                $errors[] = "Terjadi kesalahan saat memeriksa email.";
-            }
-            $stmt_check->close();
-        } else {
-            $errors[] = "Gagal menyiapkan pemeriksaan email.";
-        }
-    }
-
-    if (empty($errors)) {
-        $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-        $insertSql = "";
-        $param_types = "ssss"; 
-        $name_column = "";
-
-        if ($input_userRole == 'peserta') {
-            $name_column = "nama_lengkap";
-            $insertSql = "INSERT INTO peserta (nama_lengkap, email, password, no_telepon) VALUES (?, ?, ?, ?)";
-        } else { 
-            $name_column = "nama_panitia";
-            $insertSql = "INSERT INTO panitia (nama_panitia, email, password, no_telepon) VALUES (?, ?, ?, ?)";
-        }
-
-        if ($stmt_insert = $mysqli->prepare($insertSql)) {
-            $stmt_insert->bind_param($param_types, $param_name_val, $param_email_val, $param_password_val, $param_phone_val);
-            
-            $param_name_val = $input_fullName;
-            $param_email_val = $input_email;
-            $param_password_val = $hashed_password;
-            $param_phone_val = $input_phoneNumber;
-            
-            if ($stmt_insert->execute()) {
-                $_SESSION['registration_success'] = "Registrasi berhasil! Silakan login.";
-                header("location: ../login.php");
-                exit;
-            } else {
-                $errors[] = "Gagal menyimpan data.";
-            }
-            $stmt_insert->close();
-        } else {
-             $errors[] = "Gagal menyiapkan pernyataan simpan data: " . $mysqli->error;
-        }
-    }
-    
-    if (!empty($errors)) {
-        $_SESSION['registration_errors'] = $errors;
-        $_SESSION['registration_input'] = [
-            'fullName' => $input_fullName,
-            'email' => $input_email,
-            'phoneNumber' => $input_phoneNumber,
-            'userRole' => $input_userRole
-        ];
-        header("location: ../register.php");
-        exit;
-    }
-
-    $mysqli->close();
-} else {
-    header("location: ../register.php");
-    exit;
+if ($input['fullName'] === '') {
+    $errors[] = 'Nama lengkap wajib diisi.';
+} elseif (mb_strlen($input['fullName']) > 255) {
+    $errors[] = 'Nama lengkap maksimal 255 karakter.';
 }
-?>
+if ($input['email'] === '') {
+    $errors[] = 'Email wajib diisi.';
+} elseif (!filter_var($input['email'], FILTER_VALIDATE_EMAIL)) {
+    $errors[] = 'Format email tidak valid.';
+}
+if (strlen($password) < 6) {
+    $errors[] = 'Password minimal 6 karakter.';
+}
+if ($password !== $konfirmasi) {
+    $errors[] = 'Konfirmasi password tidak cocok.';
+}
+if (!in_array($input['userRole'], ['peserta', 'panitia'], true)) {
+    $errors[] = 'Peran pengguna tidak valid.';
+}
+if ($input['phoneNumber'] !== '' && !telepon_valid($input['phoneNumber'])) {
+    $errors[] = 'Format nomor telepon tidak valid.';
+}
+
+// Login memakai satu form untuk kedua peran, jadi email harus unik di kedua tabel.
+if (!$errors && db_satu('SELECT email FROM peserta WHERE email = ? UNION SELECT email FROM panitia WHERE email = ?', 'ss', $input['email'], $input['email'])) {
+    $errors[] = 'Email ini sudah terdaftar. Silakan login atau gunakan email lain.';
+}
+
+if (!$errors) {
+    $sql = $input['userRole'] === 'peserta'
+        ? 'INSERT INTO peserta (nama_lengkap, email, password, no_telepon) VALUES (?, ?, ?, ?)'
+        : 'INSERT INTO panitia (nama_panitia, email, password, no_telepon) VALUES (?, ?, ?, ?)';
+    $telepon = $input['phoneNumber'] === '' ? null : $input['phoneNumber'];
+
+    if (db_query($sql, 'ssss', $input['fullName'], $input['email'], password_hash($password, PASSWORD_DEFAULT), $telepon)) {
+        $_SESSION['registration_success'] = 'Registrasi berhasil! Silakan login.';
+        $_SESSION['login_email'] = $input['email'];
+        alihkan('../login.php');
+    }
+    $errors[] = 'Gagal menyimpan data. Silakan coba lagi.';
+}
+
+$_SESSION['registration_errors'] = $errors;
+$_SESSION['registration_input'] = $input;
+alihkan('../register.php');

@@ -1,66 +1,24 @@
 <?php
-session_start();
-require_once 'config.php'; // Pastikan config.php ada di dalam folder php atau sesuaikan path
+require_once 'config.php';
+wajib_ajax('panitia');
 
-header('Content-Type: application/json');
-$response = ['success' => false, 'message' => 'Terjadi kesalahan yang tidak diketahui.'];
-
-if (!isset($_SESSION["loggedin"]) || $_SESSION["loggedin"] !== true || $_SESSION["user_role"] !== 'panitia') {
-    $response['message'] = 'Akses ditolak. Anda tidak memiliki izin untuk melakukan aksi ini.';
-    echo json_encode($response);
-    exit;
+$event_id = ambil_id($_POST, 'event_id');
+$event = $event_id === null ? null : db_satu('SELECT nama_event, banner_path FROM event WHERE event_id = ? AND panitia_id = ?', 'ii', $event_id, $_SESSION['user_id']);
+if ($event === null) {
+    kirim_json(['status' => 'error', 'message' => 'Event tidak ditemukan atau Anda tidak memiliki hak untuk menghapusnya.']);
 }
 
-if ($_SERVER["REQUEST_METHOD"] !== "POST") {
-    $response['message'] = 'Metode request tidak valid.';
-    echo json_encode($response);
-    exit;
+// Baris pendaftaran, sertifikat, dan ulasan ikut terhapus oleh ON DELETE CASCADE;
+// file-nya harus dihapus sendiri, jadi catat path-nya lebih dulu.
+$sertifikat = db_semua('SELECT file_path FROM sertifikat_digital WHERE event_id = ?', 'i', $event_id);
+
+if (!db_query('DELETE FROM event WHERE event_id = ?', 'i', $event_id)) {
+    kirim_json(['status' => 'error', 'message' => 'Gagal menghapus event. Silakan coba lagi.']);
 }
 
-if (!isset($_POST['event_id']) || !is_numeric($_POST['event_id'])) {
-    $response['message'] = 'ID event tidak valid atau tidak disertakan.';
-    echo json_encode($response);
-    exit;
+hapus_banner_tak_terpakai($event['banner_path']);
+foreach ($sertifikat as $baris) {
+    hapus_file_upload($baris['file_path']);
 }
 
-$event_id_to_delete = intval($_POST['event_id']);
-$panitia_id_session = $_SESSION["user_id"];
-
-// Validasi apakah panitia_id_session adalah integer (seharusnya sudah dari session)
-if (!is_numeric($panitia_id_session)) {
-    $response['message'] = 'ID Panitia tidak valid.';
-    echo json_encode($response);
-    exit;
-}
-
-
-// Siapkan statement SQL untuk menghapus event
-// Pastikan hanya panitia yang bersangkutan yang bisa menghapus eventnya
-$sql = "DELETE FROM event WHERE event_id = ? AND panitia_id = ?";
-
-if ($stmt = $mysqli->prepare($sql)) {
-    $stmt->bind_param("ii", $event_id_to_delete, $panitia_id_session);
-    
-    if ($stmt->execute()) {
-        if ($stmt->affected_rows > 0) {
-            $response['success'] = true;
-            $response['message'] = 'Event berhasil dihapus secara permanen.';
-        } else {
-            // Tidak ada baris yang terpengaruh, bisa jadi event_id tidak ada atau bukan milik panitia ini
-            $response['message'] = 'Event tidak ditemukan atau Anda tidak memiliki hak untuk menghapusnya.';
-        }
-    } else {
-        // Error saat eksekusi statement
-        $response['message'] = 'Gagal menghapus event dari database: ' . $stmt->error;
-        // error_log("MySQL Execute Error: " . $stmt->error); // Untuk logging di server
-    }
-    $stmt->close();
-} else {
-    // Error saat mempersiapkan statement
-    $response['message'] = 'Gagal mempersiapkan statement database: ' . $mysqli->error;
-    // error_log("MySQL Prepare Error: " . $mysqli->error); // Untuk logging di server
-}
-
-$mysqli->close();
-echo json_encode($response);
-?>
+kirim_json(['status' => 'success', 'message' => 'Event "' . $event['nama_event'] . '" berhasil dihapus.']);

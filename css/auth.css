@@ -1,0 +1,112 @@
+/* Gaya halaman login dan registrasi. */
+body {
+    font-family: 'Arial', sans-serif;
+    background-color: #f4f7f9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    margin: 0;
+    padding: 15px;
+}
+
+.auth-container {
+    width: 100%;
+    max-width: 400px;
+}
+
+.auth-container.lebar {
+    max-width: 450px;
+}
+
+.auth-card {
+    background-color: #ffffff;
+    padding: 20px 30px;
+    border-radius: 8px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+    border: 1px solid #e0e0e0;
+    border-top: 5px solid #dc3545;
+}
+
+.auth-card .text-center:first-child {
+    margin-bottom: 1rem !important;
+}
+
+.auth-card .logo {
+    max-width: 120px;
+    margin-bottom: 0.75rem !important;
+    display: block;
+    margin-left: auto;
+    margin-right: auto;
+    height: auto;
+}
+
+.auth-card h3 {
+    color: #333;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+    font-size: 1.5rem;
+}
+
+.auth-card p.text-muted {
+    margin-bottom: 0.75rem;
+}
+.auth-card .text-center p {
+    margin-bottom: 0.5rem;
+}
+
+.auth-card form .form-group {
+    margin-bottom: 0.75rem;
+}
+
+.btn-primary {
+    background-color: #dc3545;
+    border-color: #dc3545;
+    padding: 8px 15px;
+    font-weight: 500;
+    margin-top: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.btn-primary:hover {
+    background-color: #c82333;
+    border-color: #bd2130;
+}
+
+.auth-card form .text-center a {
+    font-size: 0.9rem;
+}
+.auth-card form .text-center.mt-3 {
+    margin-top: 0.75rem !important;
+}
+
+.auth-card form hr {
+    margin-top: 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.auth-card a {
+    color: #dc3545;
+}
+.auth-card a:hover {
+    color: #c82333;
+    text-decoration: none;
+}
+
+.form-control:focus {
+    border-color: #dc3545;
+    box-shadow: 0 0 0 0.2rem rgba(220, 53, 69, 0.25);
+}
+.alert ul {
+    margin-bottom: 0;
+    padding-left: 20px;
+}
+
+@media (max-width: 576px) {
+    .auth-card {
+        padding: 15px 20px;
+    }
+    .auth-card h3 {
+        font-size: 1.3rem;
+    }
+    .btn-primary,

@@ -1,100 +1,41 @@
 <?php
-session_start(); // PANGGILAN SESSION_START HANYA SEKALI DI AWAL
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
+require_once 'config.php';
+wajib_ajax('panitia');
 
-// Pastikan path ke config.php benar. Jika config.php ada di folder 'php' yang sama, ini sudah benar.
-require_once 'config.php'; 
-
-header('Content-Type: application/json'); // Respons akan dalam format JSON
-
-$response = [
-    'status' => 'error',
-    'message' => 'Terjadi kesalahan tidak dikenal.'
-];
-
-// 1. Autentikasi dan Otorisasi
-if (!isset($_SESSION["loggedin"]) || $_SESSION["loggedin"] !== true || $_SESSION["user_role"] !== 'panitia') {
-    $response['message'] = "Akses ditolak. Anda harus login sebagai panitia.";
-    echo json_encode($response);
-    exit;
+$pendaftaran_id = ambil_id($_POST, 'pendaftaran_id');
+$aksi = ambil_teks($_POST, 'action');
+if ($pendaftaran_id === null || !in_array($aksi, ['konfirmasi', 'tolak'], true)) {
+    kirim_json(['status' => 'error', 'message' => 'Permintaan tidak valid.']);
 }
 
-$panitia_id_session = $_SESSION["user_id"];
-
-// 2. Validasi Input
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['pendaftaran_id']) && isset($_POST['action'])) {
-    $pendaftaran_id = (int) trim($_POST['pendaftaran_id']);
-    $action = trim($_POST['action']); // 'konfirmasi' atau 'tolak'
-
-    if (!is_numeric($pendaftaran_id) || $pendaftaran_id <= 0) {
-        $response['message'] = "ID Pendaftaran tidak valid.";
-        echo json_encode($response);
-        exit;
-    }
-
-    // Pastikan nilai 'konfirmasi' dan 'ditolak' cocok persis dengan ENUM database (huruf kecil, tanpa spasi ekstra)
-    if (!in_array($action, ['konfirmasi', 'tolak'])) {
-        $response['message'] = "Aksi tidak valid.";
-        echo json_encode($response);
-        exit;
-    }
-
-    $new_status = ($action === 'konfirmasi') ? 'terkonfirmasi' : 'ditolak';
-
-    // 3. Verifikasi Kepemilikan Event oleh Panitia dan Dapatkan Event ID
-    $event_id_from_reg = null;
-    $sql_get_event_id = "SELECT pe.event_id FROM pendaftaran_event pe JOIN event e ON pe.event_id = e.event_id WHERE pe.pendaftaran_id = ? AND e.panitia_id = ?";
-    if ($stmt_get_event_id = $mysqli->prepare($sql_get_event_id)) {
-        $stmt_get_event_id->bind_param("ii", $pendaftaran_id, $panitia_id_session);
-        // Penting: tambahkan pengecekan execute()
-        if (!$stmt_get_event_id->execute()) {
-             $response['message'] = "Gagal mengeksekusi query verifikasi pendaftaran. " . $stmt_get_event_id->error;
-             echo json_encode($response);
-             $stmt_get_event_id->close();
-             exit;
-        }
-        $stmt_get_event_id->store_result();
-        if ($stmt_get_event_id->num_rows === 1) {
-            $stmt_get_event_id->bind_result($event_id_from_reg);
-            $stmt_get_event_id->fetch();
-        } else {
-            $response['message'] = "Pendaftaran tidak ditemukan atau Anda tidak memiliki izin untuk mengelola pendaftaran ini.";
-            echo json_encode($response);
-            $stmt_get_event_id->close();
-            exit;
-        }
-        $stmt_get_event_id->close();
-    } else {
-        $response['message'] = "Gagal menyiapkan query verifikasi pendaftaran: " . $mysqli->error;
-        echo json_encode($response);
-        exit;
-    }
-
-    // 4. Update Status Pendaftaran
-    $sql_update = "UPDATE pendaftaran_event SET status_pendaftaran = ? WHERE pendaftaran_id = ?";
-    if ($stmt_update = $mysqli->prepare($sql_update)) {
-        $stmt_update->bind_param("si", $new_status, $pendaftaran_id);
-        if ($stmt_update->execute()) {
-            $response['status'] = 'success';
-            if ($action === 'konfirmasi') {
-                $response['message'] = "Pendaftaran berhasil dikonfirmasi.";
-            } else {
-                $response['message'] = "Pendaftaran berhasil ditolak.";
-            }
-        } else {
-            $response['message'] = "Gagal memperbarui status pendaftaran: " . $stmt_update->error;
-        }
-        $stmt_update->close();
-    } else {
-        $response['message'] = "Gagal menyiapkan query update status: " . $mysqli->error;
-    }
-
-} else {
-    $response['message'] = "Permintaan tidak valid.";
+// Baris event dikunci sampai commit, sehingga dua konfirmasi bersamaan tidak bisa melampaui kuota.
+// Bila keluar sebelum commit, MySQL otomatis membatalkan transaksi.
+$mysqli->begin_transaction();
+$pendaftaran = db_satu(
+    'SELECT pe.event_id, pe.status_pendaftaran, e.kuota_peserta
+     FROM pendaftaran_event pe
+     JOIN event e ON pe.event_id = e.event_id
+     WHERE pe.pendaftaran_id = ? AND e.panitia_id = ?
+     FOR UPDATE',
+    'ii', $pendaftaran_id, $_SESSION['user_id']
+);
+if ($pendaftaran === null) {
+    kirim_json(['status' => 'error', 'message' => 'Pendaftaran tidak ditemukan atau Anda tidak memiliki izin untuk mengelolanya.']);
+}
+if ($pendaftaran['status_pendaftaran'] !== 'menunggu_konfirmasi') {
+    kirim_json(['status' => 'error', 'message' => 'Pendaftaran ini sudah diproses sebelumnya. Muat ulang halaman untuk melihat data terbaru.']);
 }
 
-$mysqli->close();
-echo json_encode($response);
-?>
+if ($aksi === 'konfirmasi' && !empty($pendaftaran['kuota_peserta'])) {
+    $terisi = db_angka("SELECT COUNT(*) FROM pendaftaran_event WHERE event_id = ? AND status_pendaftaran IN (" . STATUS_PEMEGANG_KURSI . ")", 'i', $pendaftaran['event_id']);
+    if ($terisi >= $pendaftaran['kuota_peserta']) {
+        kirim_json(['status' => 'error', 'message' => "Kuota event sudah penuh ($terisi dari {$pendaftaran['kuota_peserta']}). Tambah kuota event terlebih dahulu bila ingin menerima peserta ini."]);
+    }
+}
+
+$status_baru = $aksi === 'konfirmasi' ? 'terkonfirmasi' : 'ditolak';
+if (!db_query('UPDATE pendaftaran_event SET status_pendaftaran = ? WHERE pendaftaran_id = ?', 'si', $status_baru, $pendaftaran_id) || !$mysqli->commit()) {
+    kirim_json(['status' => 'error', 'message' => 'Gagal memperbarui status pendaftaran. Silakan coba lagi.']);
+}
+
+kirim_json(['status' => 'success', 'message' => 'Pendaftaran berhasil ' . ($aksi === 'konfirmasi' ? 'dikonfirmasi.' : 'ditolak.')]);

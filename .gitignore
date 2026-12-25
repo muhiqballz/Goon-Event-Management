@@ -1,0 +1,20 @@
+# Berkas unggahan pengguna (sertifikat, foto profil, banner) tidak boleh masuk repo.
+# Folder-foldernya dibuat otomatis oleh aplikasi.
+/uploads/*
+!/uploads/.htaccess
+
+# Ekspor database berisi data pengguna; hanya struktur tabel yang disimpan.
+*.sql
+!/goon_pbw.sql
+
+# Cadangan, log, dan konfigurasi lokal
+*.zip
+*.log
+.env
+
+# Sistem operasi dan editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
